@@ -20,6 +20,7 @@ local function format_error(err)
 end
 
 local function run_vim_cmd(cmd, context)
+  ---@diagnostic disable-next-line: param-type-mismatch
   local ok, err = pcall(vim.cmd, cmd)
   if not ok then
     notify((context or "command failed") .. ": " .. format_error(err), vim.log.levels.ERROR)
@@ -220,8 +221,17 @@ local function goto_project_mark(mark)
       return
     end
 
-    if not run_vim_cmd("edit " .. vim.fn.fnameescape(file), "failed to open mark file") then
-      return
+    if vim.fn.expand("%:p") ~= file then
+      local bufnr = vim.fn.bufnr(file)
+      if bufnr ~= -1 and vim.fn.bufloaded(bufnr) == 1 then
+        local ok_buf, err_buf = pcall(vim.api.nvim_win_set_buf, 0, bufnr)
+        if not ok_buf then
+          notify("failed to switch to mark buffer: " .. format_error(err_buf), vim.log.levels.ERROR)
+          return
+        end
+      elseif not run_vim_cmd("edit " .. vim.fn.fnameescape(file), "failed to open mark file") then
+        return
+      end
     end
 
     local line = tonumber(target.line) or 1
