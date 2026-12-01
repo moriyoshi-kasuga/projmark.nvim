@@ -29,32 +29,47 @@ local function run_vim_cmd(cmd, context)
   return true
 end
 
+-- Returns {} when the file does not exist yet, and nil plus an error message
+-- when it exists but cannot be read or parsed. Callers must not save in the
+-- latter case, or every stored mark would be overwritten.
 local function read_json_file(path)
+  if vim.uv.fs_stat(path) == nil then
+    return {}
+  end
   local ok, lines = pcall(vim.fn.readfile, path)
   if not ok then
+    return nil, "failed to read " .. path
+  end
+  local text = table.concat(lines, "\n")
+  if text:match("^%s*$") then
     return {}
   end
-  if not lines or #lines == 0 then
-    return {}
-  end
-  local ok_decode, decoded = pcall(vim.fn.json_decode, table.concat(lines, "\n"))
-  if not ok_decode then
-    return {}
-  end
-  if type(decoded) ~= "table" then
-    return {}
+  local ok_decode, decoded = pcall(vim.json.decode, text)
+  if not ok_decode or type(decoded) ~= "table" then
+    return nil, "failed to parse " .. path
   end
   return decoded
 end
 
+-- Writes to a temporary file first and renames it, so that a crash during
+-- the write never leaves a truncated data file behind.
 local function write_json_file(path, data)
   vim.fn.mkdir(vim.fn.fnamemodify(path, ":h"), "p")
-  local ok, encoded = pcall(vim.fn.json_encode, data)
+  local ok, encoded = pcall(vim.json.encode, data)
   if not ok then
     return false
   end
-  local ok_write, _ = pcall(vim.fn.writefile, { encoded }, path)
-  return ok_write
+  local tmp = path .. ".tmp"
+  local ok_write = pcall(vim.fn.writefile, { encoded }, tmp)
+  if not ok_write then
+    return false
+  end
+  local renamed = vim.uv.fs_rename(tmp, path)
+  if not renamed then
+    pcall(vim.uv.fs_unlink, tmp)
+    return false
+  end
+  return true
 end
 
 local function get_lsp_root()
@@ -99,7 +114,11 @@ local function get_project_root()
 end
 
 local function load_state()
-  return read_json_file(config.data_file)
+  local state, err = read_json_file(config.data_file)
+  if not state then
+    notify(err, vim.log.levels.ERROR)
+  end
+  return state
 end
 
 local function save_state(state)
@@ -150,6 +169,9 @@ local function set_project_mark(mark)
 
   with_project_root(function(root)
     local state = load_state()
+    if not state then
+      return
+    end
     local project = get_project_state(state, root)
 
     local file = vim.fn.expand("%:p")
@@ -176,6 +198,9 @@ local function delete_project_mark(mark)
 
   with_project_root(function(root)
     local state = load_state()
+    if not state then
+      return
+    end
     local project = state[root]
     if not project or not project[mark] then
       return
@@ -195,6 +220,9 @@ local function goto_project_mark(mark)
 
   with_project_root(function(root)
     local state = load_state()
+    if not state then
+      return
+    end
     local project = state[root]
     if not project or not project[mark] then
       notify("mark not set", vim.log.levels.ERROR)
@@ -276,13 +304,6 @@ function M.setup(opts)
   vim.keymap.set({ "n", "x" }, "m", mark_setter, map_opts)
   vim.keymap.set({ "n", "x" }, "'", mark_jumper, map_opts)
   vim.keymap.set("n", "dm", mark_deleter, map_opts)
-
-  vim.api.nvim_create_autocmd("VimLeavePre", {
-    callback = function()
-      local state = load_state()
-      save_state_or_notify(state)
-    end,
-  })
 end
 
 return M
