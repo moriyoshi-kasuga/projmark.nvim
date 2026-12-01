@@ -121,10 +121,6 @@ local function is_lowercase_mark(mark)
   return type(mark) == "string" and mark:match("^[a-z]$") ~= nil
 end
 
-local function is_uppercase_mark(mark)
-  return type(mark) == "string" and mark:match("^[A-Z]$") ~= nil
-end
-
 local function with_project_root(fn)
   local root = get_project_root()
   if not root then
@@ -134,8 +130,9 @@ local function with_project_root(fn)
   return fn(root)
 end
 
-local function handle_uppercase_mark(mark, command, is_cmd)
-  if not is_uppercase_mark(mark) then
+-- Marks other than a-z fall back to default Vim behavior.
+local function handle_default_mark(mark, command, is_cmd)
+  if is_lowercase_mark(mark) then
     return false
   end
   if is_cmd then
@@ -147,10 +144,7 @@ local function handle_uppercase_mark(mark, command, is_cmd)
 end
 
 local function set_project_mark(mark)
-  if handle_uppercase_mark(mark, "m") then
-    return
-  end
-  if not is_lowercase_mark(mark) then
+  if handle_default_mark(mark, "m") then
     return
   end
 
@@ -176,10 +170,7 @@ local function set_project_mark(mark)
 end
 
 local function delete_project_mark(mark)
-  if handle_uppercase_mark(mark, "delmarks", true) then
-    return
-  end
-  if not is_lowercase_mark(mark) then
+  if handle_default_mark(mark, "delmarks", true) then
     return
   end
 
@@ -198,11 +189,7 @@ local function delete_project_mark(mark)
 end
 
 local function goto_project_mark(mark)
-  if handle_uppercase_mark(mark, "'") then
-    return
-  end
-  if not is_lowercase_mark(mark) then
-    run_vim_cmd("normal! '" .. mark, "failed to jump to mark " .. mark)
+  if handle_default_mark(mark, "'") then
     return
   end
 
@@ -259,7 +246,7 @@ end
 
 local function mark_setter()
   local char = vim.fn.getcharstr()
-  if char == "" then
+  if char == "" or char == "\27" then
     return
   end
   set_project_mark(char)
@@ -267,7 +254,7 @@ end
 
 local function mark_jumper()
   local char = vim.fn.getcharstr()
-  if char == "" then
+  if char == "" or char == "\27" then
     return
   end
   goto_project_mark(char)
@@ -275,7 +262,7 @@ end
 
 local function mark_deleter()
   local char = vim.fn.getcharstr()
-  if char == "" then
+  if char == "" or char == "\27" then
     return
   end
   delete_project_mark(char)
