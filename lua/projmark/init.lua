@@ -213,8 +213,10 @@ local function delete_project_mark(mark)
   end)
 end
 
-local function goto_project_mark(mark)
-  if handle_default_mark(mark, "'") then
+-- `exact` jumps to the stored column like `` `a ``; otherwise jumps to the
+-- first non-blank character of the line like `'a`.
+local function goto_project_mark(mark, exact)
+  if handle_default_mark(mark, exact and "`" or "'") then
     return
   end
 
@@ -268,9 +270,13 @@ local function goto_project_mark(mark)
     if col > #line_text then
       col = #line_text
     end
-    local ok_set, err_set = pcall(vim.api.nvim_win_set_cursor, 0, { line, col })
+    local ok_set, err_set = pcall(vim.api.nvim_win_set_cursor, 0, { line, exact and col or 0 })
     if not ok_set then
       notify("failed to move cursor: " .. format_error(err_set), vim.log.levels.ERROR)
+      return
+    end
+    if not exact then
+      vim.cmd("normal! ^")
     end
   end)
 end
@@ -283,12 +289,14 @@ local function mark_setter()
   set_project_mark(char)
 end
 
-local function mark_jumper()
-  local char = vim.fn.getcharstr()
-  if char == "" or char == "\27" then
-    return
+local function mark_jumper(exact)
+  return function()
+    local char = vim.fn.getcharstr()
+    if char == "" or char == "\27" then
+      return
+    end
+    goto_project_mark(char, exact)
   end
-  goto_project_mark(char)
 end
 
 local function mark_deleter()
@@ -305,7 +313,8 @@ function M.setup(opts)
   local map_opts = { noremap = true, silent = true }
 
   vim.keymap.set({ "n", "x" }, "m", mark_setter, map_opts)
-  vim.keymap.set({ "n", "x" }, "'", mark_jumper, map_opts)
+  vim.keymap.set({ "n", "x" }, "'", mark_jumper(false), map_opts)
+  vim.keymap.set({ "n", "x" }, "`", mark_jumper(true), map_opts)
   vim.keymap.set("n", "dm", mark_deleter, map_opts)
 end
 

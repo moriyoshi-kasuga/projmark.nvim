@@ -42,7 +42,8 @@ require("projmark").setup({
 ## Usage
 
 - `ma`: set project mark `a`
-- `'a`: jump to project mark `a`
+- `'a`: jump to the first non-blank character of the line of project mark `a`
+- `` `a ``: jump to the exact position (line and column) of project mark `a`
 - `dma`: delete project mark `a`
 
 ## Project root detection
