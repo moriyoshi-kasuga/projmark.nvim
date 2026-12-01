@@ -236,6 +236,9 @@ local function goto_project_mark(mark)
       return
     end
 
+    -- Record the current position in the jumplist so that <C-o> returns here.
+    vim.cmd("normal! m'")
+
     if vim.fn.expand("%:p") ~= file then
       local bufnr = vim.fn.bufnr(file)
       if bufnr ~= -1 and vim.fn.bufloaded(bufnr) == 1 then
